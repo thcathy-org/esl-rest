@@ -19,6 +19,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -33,6 +35,11 @@ public class TtsPublisherService {
     public static final String PROVIDER_AZURE_TTS = "azure_tts";
     public static final String PROVIDER_FISH_SPEECH = "fish_speech";
     public static final String PROVIDER_LOCALAI_KOKORO = "localai_kokoro";
+    private static final List<String> NON_RETRYABLE_ERROR_MARKERS = List.of(
+            "expected a non-empty list of tensors",
+            "empty phoneme",
+            "no phoneme"
+    );
 
     private final TransactionTemplate transactionTemplate;
     private final TtsPublishQueueRepository repository;
@@ -109,7 +116,6 @@ public class TtsPublisherService {
         try {
             processContentString(content, false, ttsProvider);
         } catch (Exception ex) {
-            logger.error("publishAsync: TTS failed, saving FAILED queue entry for: {}", content, ex);
             saveFailedQueueEntry(content, ex);
         }
     }
@@ -145,22 +151,16 @@ public class TtsPublisherService {
                 });
             } catch (Exception ex) {
                 var rootCause = ex.getCause() == null ? ex : ex.getCause();
-                logger.error("Publishing TTS artifacts for queue content {}", item.getContent(), rootCause);
-                var nextAttemptAt = Date.from(Instant.now().plus(backoffSeconds, ChronoUnit.SECONDS));
-                item.setAttemptCount(item.getAttemptCount() + 1);
-                item.setNextAttemptAt(nextAttemptAt);
-                item.setLastUpdatedDate(now);
-                item.setStatus(TtsPublishQueue.STATUS_FAILED);
-                item.setLastError(StringUtils.abbreviate(rootCause.getMessage(), 1000));
-                repository.save(item);
-                return;
+                if (!saveFailedQueueEntry(item, rootCause, now)) {
+                    return;
+                }
             }
         }
     }
 
     private void processContentString(String content, boolean forceReplaceAudio, String provider) {
         var ttsVersion = defaultTtsVersion;
-        var normalized = TtsTextUtil.normalize(StringUtils.trimToNull(content));
+        var normalized = TtsTextUtil.sanitizeForEnglishTts(content);
         var normalKeyHash = TtsTextUtil.sha256Hex(normalized);
         var punctText = TtsTextUtil.normalize(TtsTextUtil.toPunctuationText(normalized));
         var punctKeyHash = TtsTextUtil.sha256Hex(punctText);
@@ -186,13 +186,42 @@ public class TtsPublisherService {
         var item = new TtsPublishQueue();
         item.setTtsVersion(defaultTtsVersion);
         item.setContent(content);
-        item.setStatus(TtsPublishQueue.STATUS_FAILED);
-        item.setAttemptCount(1);
         item.setCreatedDate(now);
+        saveFailedQueueEntry(item, cause, now);
+    }
+
+    private boolean saveFailedQueueEntry(TtsPublishQueue item, Throwable cause, Date now) {
+        var nonRetryable = isNonRetryableTtsError(cause);
+        item.setStatus(TtsPublishQueue.STATUS_FAILED);
         item.setLastUpdatedDate(now);
-        item.setNextAttemptAt(Date.from(Instant.now().plus(backoffSeconds, ChronoUnit.SECONDS)));
         item.setLastError(StringUtils.abbreviate(cause.getMessage(), 1000));
+        if (nonRetryable) {
+            logger.error("Non-retryable TTS error for queue content {}, marking exhausted", item.getContent(), cause);
+            item.setAttemptCount(maxAttempts);
+            item.setNextAttemptAt(null);
+        } else {
+            logger.error("Publishing TTS artifacts for queue content {}", item.getContent(), cause);
+            item.setAttemptCount(item.getAttemptCount() + 1);
+            item.setNextAttemptAt(Date.from(Instant.now().plus(backoffSeconds, ChronoUnit.SECONDS)));
+        }
         repository.save(item);
+        return nonRetryable;
+    }
+
+    private boolean isNonRetryableTtsError(Throwable throwable) {
+        for (var current = throwable; current != null; current = current.getCause()) {
+            var message = current.getMessage();
+            if (message == null) {
+                continue;
+            }
+            var lower = message.toLowerCase(Locale.ROOT);
+            for (var marker : NON_RETRYABLE_ERROR_MARKERS) {
+                if (lower.contains(marker)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isProviderConfigured(String provider) {

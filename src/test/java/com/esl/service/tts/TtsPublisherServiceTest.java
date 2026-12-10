@@ -7,6 +7,8 @@ import com.esl.util.TtsTextUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -528,6 +530,175 @@ class TtsPublisherServiceTest {
 
         verify(azureTtsService, times(2)).textToSpeech(anyString());
         verify(fishSpeechService, never()).textToSpeech(anyString());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "记忆，回忆memory | memory",
+            "祝愿，愿望wish | wish",
+            "兴趣、爱好hobby | hobby",
+            "扫墓sweep the tomb | sweep the tomb"
+    })
+    void processQueue_shouldSanitizeMixedCjkForLocalAiKokoroAndUseSanitizedR2Keys(String raw, String expectedSanitized) {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var item = createItem();
+        item.setContent(raw);
+
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any())).thenReturn(List.of(item));
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(localAiService.textToSpeech(anyString(), eq(""))).thenReturn("audio-data".getBytes());
+
+        service.processQueue();
+
+        var expectedKey = TtsAudioKeyBuilder.buildAudioKey("v1", expectedSanitized, TtsTextUtil.sha256Hex(expectedSanitized));
+        verify(localAiService, times(2)).textToSpeech(eq(expectedSanitized), eq(""));
+        verify(r2StorageService, times(2)).putBytes(eq(expectedKey), any(byte[].class), eq("audio/mpeg"));
+        verify(repository).deleteById(1L);
+    }
+
+    @Test
+    void processQueue_shouldPublishDistinctNormalAndPunctKeysForFullwidthPunctuation() {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var item = createItem();
+        item.setContent("Hello，world！");
+
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any())).thenReturn(List.of(item));
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(localAiService.textToSpeech(anyString(), eq(""))).thenReturn("audio-data".getBytes());
+
+        service.processQueue();
+
+        var expectedNormal = "Hello, world!";
+        var expectedPunct = "Hello, comma, world, exclamation mark";
+        var normalKey = TtsAudioKeyBuilder.buildAudioKey("v1", expectedNormal, TtsTextUtil.sha256Hex(expectedNormal));
+        var punctKey = TtsAudioKeyBuilder.buildAudioKey("v1", expectedPunct, TtsTextUtil.sha256Hex(expectedPunct));
+
+        verify(localAiService).textToSpeech(expectedNormal, "");
+        verify(localAiService).textToSpeech(expectedPunct, "");
+        verify(r2StorageService).putBytes(eq(normalKey), any(byte[].class), eq("audio/mpeg"));
+        verify(r2StorageService).putBytes(eq(punctKey), any(byte[].class), eq("audio/mpeg"));
+        verify(repository).deleteById(1L);
+    }
+
+    @Test
+    void processQueue_shouldSkipSynthesisWhenSanitizedR2KeyAlreadyExists() {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var item = createItem();
+        item.setId(1L);
+        item.setContent("记忆，回忆memory");
+
+        var expectedMemoryKey = TtsAudioKeyBuilder.buildAudioKey("v1", "memory", TtsTextUtil.sha256Hex("memory"));
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any())).thenReturn(List.of(item));
+        when(r2StorageService.exists(expectedMemoryKey)).thenReturn(true);
+
+        service.processQueue();
+
+        verify(localAiService, never()).textToSpeech(anyString(), any());
+        verify(r2StorageService, never()).putBytes(anyString(), any(byte[].class), anyString());
+        verify(repository).deleteById(1L);
+    }
+
+    @Test
+    void processQueue_shouldFailFastOnNonRetryableTensorErrorAndContinueBatch() {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var poisonItem = createItem();
+        poisonItem.setId(1L);
+        poisonItem.setContent("memory");
+
+        var healthyItem = createItem();
+        healthyItem.setId(2L);
+        healthyItem.setContent("hello");
+
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any()))
+                .thenReturn(List.of(poisonItem, healthyItem));
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(localAiService.textToSpeech(eq("memory"), any()))
+                .thenThrow(new RuntimeException("LocalAI TTS error: 500 INTERNAL_SERVER_ERROR body: torch.cat(): expected a non-empty list of Tensors"));
+        when(localAiService.textToSpeech(eq("hello"), any()))
+                .thenReturn("audio-data".getBytes());
+
+        service.processQueue();
+
+        assertEquals(TtsPublishQueue.STATUS_FAILED, poisonItem.getStatus());
+        assertEquals(288, poisonItem.getAttemptCount());
+        assertNull(poisonItem.getNextAttemptAt());
+        verify(repository).save(poisonItem);
+        verify(repository, never()).deleteById(1L);
+        verify(repository).deleteById(2L);
+    }
+
+    @Test
+    void processQueue_shouldFailFastOnEmptyPhonemeError() {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var item = createItem();
+
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any())).thenReturn(List.of(item));
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(localAiService.textToSpeech(anyString(), any()))
+                .thenThrow(new RuntimeException("LocalAI TTS error: 500 body: empty phoneme output"));
+
+        service.processQueue();
+
+        assertEquals(TtsPublishQueue.STATUS_FAILED, item.getStatus());
+        assertEquals(288, item.getAttemptCount());
+        assertNull(item.getNextAttemptAt());
+        verify(repository).save(item);
+    }
+
+    @Test
+    void processQueue_shouldRetryTransientErrorAndStopBatch() {
+        ReflectionTestUtils.setField(service, "queueTtsProvider", TtsPublisherService.PROVIDER_LOCALAI_KOKORO);
+        var failingItem = createItem();
+        failingItem.setId(1L);
+        failingItem.setContent("memory");
+
+        var nextItem = createItem();
+        nextItem.setId(2L);
+        nextItem.setContent("hello");
+
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(localAiService.isConfigured()).thenReturn(true);
+        when(repository.findNext(any(Date.class), anyInt(), any()))
+                .thenReturn(List.of(failingItem, nextItem));
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(localAiService.textToSpeech(eq("memory"), any()))
+                .thenThrow(new RuntimeException("LocalAI TTS error: 503"));
+
+        service.processQueue();
+
+        assertEquals(TtsPublishQueue.STATUS_FAILED, failingItem.getStatus());
+        assertEquals(1, failingItem.getAttemptCount());
+        assertNotNull(failingItem.getNextAttemptAt());
+        verify(repository).save(failingItem);
+        verify(localAiService, never()).textToSpeech(eq("hello"), any());
+        verify(repository, never()).deleteById(2L);
+    }
+
+    @Test
+    void publishAsync_shouldMarkExhaustedOnNonRetryableError() {
+        when(r2StorageService.isConfigured()).thenReturn(true);
+        when(r2StorageService.exists(anyString())).thenReturn(false);
+        when(speechWorkerService.generate(any()))
+                .thenThrow(new RuntimeException("torch.cat(): expected a non-empty list of Tensors"));
+
+        service.publishAsync(List.of("cat"));
+
+        var captor = ArgumentCaptor.forClass(TtsPublishQueue.class);
+        verify(repository).save(captor.capture());
+        var saved = captor.getValue();
+        assertEquals(TtsPublishQueue.STATUS_FAILED, saved.getStatus());
+        assertEquals(288, saved.getAttemptCount());
+        assertNull(saved.getNextAttemptAt());
     }
 
     private TtsPublishQueue createItem() {

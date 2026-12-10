@@ -200,4 +200,50 @@ class TtsQueueServiceTest {
 
         verify(repository, times(1)).save(any());
     }
+
+    @Test
+    void enqueueContent_shouldSkipCjkOnlyAndFullwidthPunctuationOnlyInputs() {
+        var repository = mock(TtsPublishQueueRepository.class);
+        var service = createService(repository);
+
+        service.enqueueContent("记忆，回忆");
+        service.enqueueContent("，。！？；：（）【】、");
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void enqueueContent_shouldSanitizeMixedCjkAndEnglish() {
+        var repository = mock(TtsPublishQueueRepository.class);
+        var service = createService(repository);
+        var inputs = List.of("记忆，回忆memory", "祝愿，愿望wish", "兴趣、爱好hobby", "扫墓sweep the tomb");
+
+        inputs.forEach(service::enqueueContent);
+
+        var captor = ArgumentCaptor.forClass(TtsPublishQueue.class);
+        verify(repository, times(4)).save(captor.capture());
+        var contents = captor.getAllValues().stream().map(TtsPublishQueue::getContent).toList();
+        assertEquals(List.of("memory", "wish", "hobby", "sweep the tomb"), contents);
+    }
+
+    @Test
+    void enqueueForDictation_shouldFilterCjkOnlyAndDeduplicateSanitizedMixedCjkAndEnglish() {
+        var repository = mock(TtsPublishQueueRepository.class);
+        var service = createService(repository);
+        var dictation = new Dictation();
+        dictation.setVocabs(List.of(
+                new Vocab("记忆，回忆memory"),
+                new Vocab("memory"),
+                new Vocab("记忆，回忆"),
+                new Vocab("，。！？；：（）【】、"),
+                new Vocab("扫墓sweep the tomb")
+        ));
+
+        service.enqueueForDictation(dictation);
+
+        var captor = ArgumentCaptor.forClass(TtsPublishQueue.class);
+        verify(repository, times(2)).save(captor.capture());
+        var contents = captor.getAllValues().stream().map(TtsPublishQueue::getContent).toList();
+        assertEquals(List.of("memory", "sweep the tomb"), contents);
+    }
 }
