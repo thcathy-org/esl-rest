@@ -36,6 +36,11 @@ public class PracticeHistory implements Serializable {
 	@Column(name = "HISTORY_JSON")
 	private String historyJSON;
 
+	/**
+	 * Existing MySQL PRACTICE_HISTORY rows store integer ordinals (0..5).
+	 * Do not reorder or insert enum constants in the middle of {@link ESLPracticeType}.
+	 */
+	@Enumerated(EnumType.ORDINAL)
 	@Column(name = "ESL_PRACTICE_TYPE")
 	private ESLPracticeType eslPracticeType;
 

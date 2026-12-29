@@ -7,7 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +23,11 @@ public class PracticeHistoryService {
 	public PracticeHistoryService() {}
 
 	public PracticeHistory saveNewHistory(PracticeHistory history) {
-		var oldHistories = practiceHistoryRepository.findByMember(history.getMember(), Sort.by("createdDate")).join();
-		if (oldHistories.size() >= maxHistoryPerMember)
-			practiceHistoryRepository.delete(oldHistories.get(0));
+		var oldIds = practiceHistoryRepository.findIdsByMemberOrderByCreatedDateAsc(history.getMember());
+		int excessCount = oldIds.size() - maxHistoryPerMember + 1;
+		if (excessCount > 0) {
+			practiceHistoryRepository.deleteByIdIn(oldIds.subList(0, excessCount));
+		}
 		return practiceHistoryRepository.save(history);
 	}
 
