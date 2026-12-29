@@ -5,13 +5,18 @@ import com.esl.dao.MemberDAO;
 import com.esl.dao.dictation.DictationDAO;
 import com.esl.dao.dictation.DictationHistoryDAO;
 import com.esl.dao.dictation.VocabDAO;
+import com.esl.dao.repository.MemberDictationProgressRepository;
+import com.esl.dao.repository.MemberDictationQuestionRepository;
 import com.esl.dao.repository.MemberVocabularyRepository;
 import com.esl.entity.dictation.Dictation;
 import com.esl.entity.rest.CreateDictationHistoryRequest;
+import com.esl.entity.rest.RecordDictationProgressRequest;
 import com.esl.entity.rest.UpdateMemberRequest;
+import com.esl.enumeration.PracticeType;
 import com.esl.model.Member;
 import com.esl.service.DictationService;
 import com.esl.service.JWTService;
+import com.esl.service.MemberDictationProgressService;
 import com.esl.service.MemberVocabularyService;
 import com.esl.utils.MockMvcUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -60,6 +65,9 @@ public class MemberControllerTests {
 	MemberVocabularyService memberVocabularyService;
 	@Autowired
 	MemberVocabularyRepository memberVocabularyRepository;
+	@Autowired MemberDictationProgressService memberDictationProgressService;
+	@Autowired MemberDictationProgressRepository memberDictationProgressRepository;
+	@Autowired MemberDictationQuestionRepository memberDictationQuestionRepository;
 	@Autowired ObjectMapper objectMapper;
 	@Autowired TestService testService;
 
@@ -124,9 +132,21 @@ public class MemberControllerTests {
 
 		var memberVocab = memberVocabularyService.saveNewMemberVocabulary(member, "aeroplane");
 
+		var progressReq = new RecordDictationProgressRequest();
+		progressReq.dictationId = dictation.getId();
+		progressReq.practiceType = PracticeType.Spell;
+		var q = new RecordDictationProgressRequest.QuestionResult();
+		q.questionKey = "apple";
+		q.correct = true;
+		progressReq.questions = java.util.List.of(q);
+		var savedProgress = memberDictationProgressService.recordRun(member, progressReq).orElseThrow();
+		var progressId = memberDictationProgressRepository.findByMemberAndDictationId(member, savedProgress.progress().dictationId()).orElseThrow().getId();
+
 		this.mockMvc.perform(delete("/member/profile/delete").header(TESTING_HEADER, memberEmail));
 
 		assertThat(memberVocabularyRepository.findById(memberVocab.getId()).isPresent(), is(false));
+		assertThat(memberDictationQuestionRepository.findByProgressIdOrderByIdAsc(progressId).isEmpty(), is(true));
+		assertThat(memberDictationProgressRepository.findById(progressId).isPresent(), is(false));
 		assertThat(dictationHistoryDAO.getLastestOfAllDictationByMember(member), is(Optional.empty()));
 		assertThat(vocabDAO.get(dictation.getVocabs().get(0).getId()), nullValue());
 		assertThat(dictationDAO.get(dictation.getId()), nullValue());
