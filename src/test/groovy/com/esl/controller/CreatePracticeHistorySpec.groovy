@@ -15,7 +15,6 @@ import org.springframework.data.domain.Sort
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import spock.lang.Specification
-import spock.lang.Unroll
 
 import static com.esl.security.JWTAuthorizationFilter.TESTING_HEADER
 import static org.hamcrest.Matchers.hasSize
@@ -37,7 +36,10 @@ class CreatePracticeHistorySpec extends Specification {
         practiceHistoryService.deleteByMember(testService.tester1)
     }
 
-    @Unroll
+    def cleanup() {
+        practiceHistoryService.deleteByMember(testService.tester1)
+    }
+
     def "Create dictation history will create a new practice history"() {
         when:
         CreateDictationHistoryRequest request = new CreateDictationHistoryRequest()
@@ -63,7 +65,6 @@ class CreatePracticeHistorySpec extends Specification {
         result[0].createdDate.time <= new Date().time
     }
 
-    @Unroll
     def "Drops the oldest dictation history once MaxPerMember is reached"() {
         when: "create 11 dictation history"
         CreateDictationHistoryRequest request = new CreateDictationHistoryRequest()
@@ -93,13 +94,7 @@ class CreatePracticeHistorySpec extends Specification {
         given: "12 existing rows exceeding MaxPerMember=10"
         long baseTime = System.currentTimeMillis() - 60_000L
         (1..12).each { i ->
-            practiceHistoryRepository.save(new PracticeHistory()
-                    .setMember(testService.tester1)
-                    .setDictationId(100L + i)
-                    .setCreatedDate(new Date(baseTime + i * 1_000L))
-                    .setCorrect(1)
-                    .setWrong(0)
-                    .setEslPracticeType(ESLPracticeType.SentenceDictation))
+            saveHistory(100L + i, new Date(baseTime + i * 1_000L))
         }
 
         when: "saving 1 new history"
@@ -115,10 +110,6 @@ class CreatePracticeHistorySpec extends Specification {
                 .collect { it.dictationId }
 
         then: "the 3 oldest rows (101, 102, 103) are trimmed and 10 rows remain"
-        remainingIds.size() == 10
-        !remainingIds.contains(101L)
-        !remainingIds.contains(102L)
-        !remainingIds.contains(103L)
         remainingIds == (104L..112L).toList() + [1L]
     }
 
@@ -131,20 +122,8 @@ class CreatePracticeHistorySpec extends Specification {
     def "GET /practice-history/get-all returns histories ordered descending by createdDate when authenticated"() {
         given:
         long baseTime = System.currentTimeMillis() - 10_000L
-        practiceHistoryRepository.save(new PracticeHistory()
-                .setMember(testService.tester1)
-                .setDictationId(1L)
-                .setCreatedDate(new Date(baseTime))
-                .setCorrect(1)
-                .setWrong(1)
-                .setEslPracticeType(ESLPracticeType.SentenceDictation))
-        practiceHistoryRepository.save(new PracticeHistory()
-                .setMember(testService.tester1)
-                .setDictationId(3L)
-                .setCreatedDate(new Date(baseTime + 5_000L))
-                .setCorrect(2)
-                .setWrong(0)
-                .setEslPracticeType(ESLPracticeType.VocabDictation))
+        saveHistory(1L, new Date(baseTime), 1, 1, ESLPracticeType.SentenceDictation)
+        saveHistory(3L, new Date(baseTime + 5_000L), 2, 0, ESLPracticeType.VocabDictation)
 
         expect:
         this.mockMvc.perform(get("/practice-history/get-all").header(TESTING_HEADER, "tester@esl.com"))
@@ -152,6 +131,22 @@ class CreatePracticeHistorySpec extends Specification {
                 .andExpect(jsonPath('$', hasSize(2)))
                 .andExpect(jsonPath('$[0].dictationId', is(3)))
                 .andExpect(jsonPath('$[1].dictationId', is(1)))
+    }
+
+    private PracticeHistory saveHistory(
+            long dictationId,
+            Date createdDate,
+            int correct = 1,
+            int wrong = 0,
+            ESLPracticeType type = ESLPracticeType.SentenceDictation
+    ) {
+        return practiceHistoryRepository.save(new PracticeHistory()
+                .setMember(testService.tester1)
+                .setDictationId(dictationId)
+                .setCreatedDate(createdDate)
+                .setCorrect(correct)
+                .setWrong(wrong)
+                .setEslPracticeType(type))
     }
 
 }
