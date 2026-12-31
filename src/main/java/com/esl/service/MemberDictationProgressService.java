@@ -30,8 +30,6 @@ import java.util.*;
 @Service
 public class MemberDictationProgressService {
     public static final int DEFAULT_LEARNT_TARGET = 3;
-    public static final int MIN_LEARNT_TARGET = 1;
-    public static final int MAX_LEARNT_TARGET = 20;
 
     private static final Logger log = LoggerFactory.getLogger(MemberDictationProgressService.class);
     private static final int MAX_RECENT_SCORES = 5;
@@ -63,7 +61,7 @@ public class MemberDictationProgressService {
         this.objectMapper = objectMapper;
     }
 
-    public Optional<RecordDictationProgressResponse> recordRun(Member member, RecordDictationProgressRequest request) {
+    public Optional<SaveDictationProgressResponse> save(Member member, SaveDictationProgressRequest request) {
         if (request == null || request.dictationId <= 0 || request.practiceType == null || CollectionUtils.isEmpty(request.questions)) {
             throw new IllegalArgumentException("dictationId, practiceType, and non-empty questions are required");
         }
@@ -112,14 +110,15 @@ public class MemberDictationProgressService {
             memberScoreService.addScoreToMember(member, scoreDelta);
         }
 
+        var effectiveTarget = request.learntTarget != null ? request.learntTarget : DEFAULT_LEARNT_TARGET;
         var detail = toDetailDto(
                 progress,
                 dictation.getTitle() == null ? "" : dictation.getTitle(),
                 recentScores,
                 allQuestions,
-                clampLearntTarget(request.learntTarget)
+                effectiveTarget
         );
-        return Optional.of(new RecordDictationProgressResponse(dictation, detail));
+        return Optional.of(new SaveDictationProgressResponse(dictation, detail));
     }
 
     @Transactional(readOnly = true)
@@ -141,9 +140,8 @@ public class MemberDictationProgressService {
         var progressIds = page.getContent().stream().map(MemberDictationProgress::getId).toList();
         var dictationIds = page.getContent().stream().map(MemberDictationProgress::getDictationId).distinct().toList();
         var titlesByDictationId = loadTitlesByDictationId(dictationIds);
-        var effectiveTarget = clampLearntTarget(learntTarget);
         var summariesById = new HashMap<Long, MemberDictationQuestionRepository.ProgressLearntSummary>();
-        for (var summary : questionRepository.summarizeLearntByProgressIds(progressIds, effectiveTarget)) {
+        for (var summary : questionRepository.summarizeLearntByProgressIds(progressIds, learntTarget)) {
             summariesById.put(summary.getProgressId(), summary);
         }
 
@@ -158,13 +156,12 @@ public class MemberDictationProgressService {
 
     @Transactional(readOnly = true)
     public Optional<MemberDictationProgressDetailDto> getDetail(Member member, long dictationId, int learntTarget) {
-        var effectiveTarget = clampLearntTarget(learntTarget);
         return progressRepository.findByMemberAndDictationId(member, dictationId)
                 .map(progress -> {
                     var questions = questionRepository.findByProgressIdOrderByIdAsc(progress.getId());
                     var recentScores = parseRecentScores(progress.getRecentScoresJson());
                     var title = loadTitlesByDictationId(List.of(dictationId)).getOrDefault(dictationId, "");
-                    return toDetailDto(progress, title, recentScores, questions, effectiveTarget);
+                    return toDetailDto(progress, title, recentScores, questions, learntTarget);
                 });
     }
 
@@ -174,13 +171,6 @@ public class MemberDictationProgressService {
             titlesById.put(row.getId(), row.getTitle() == null ? "" : row.getTitle());
         }
         return titlesById;
-    }
-
-    static int clampLearntTarget(Integer target) {
-        if (target == null) {
-            return DEFAULT_LEARNT_TARGET;
-        }
-        return Math.min(MAX_LEARNT_TARGET, Math.max(MIN_LEARNT_TARGET, target));
     }
 
     public void deleteProgress(Member member, long dictationId) {
@@ -215,7 +205,7 @@ public class MemberDictationProgressService {
 
     private List<NormalizedQuestion> normalizeQuestions(
             Dictation.DictationType dictationType,
-            List<RecordDictationProgressRequest.QuestionResult> questions
+            List<SaveDictationProgressRequest.QuestionResult> questions
     ) {
         var normalized = new ArrayList<NormalizedQuestion>();
         for (var q : questions) {

@@ -4,7 +4,7 @@ import com.esl.enumeration.PracticeType;
 
 import java.util.List;
 
-public class RecordDictationProgressRequest {
+public class SaveDictationProgressRequest {
     public long dictationId;
     public PracticeType practiceType;
     public Integer mark;

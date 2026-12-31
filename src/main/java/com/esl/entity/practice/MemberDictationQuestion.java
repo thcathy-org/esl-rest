@@ -9,8 +9,8 @@ import java.util.Date;
 @Table(
         name = "MEMBER_DICTATION_QUESTION",
         uniqueConstraints = @UniqueConstraint(
-                name = "UK_MEMBER_DICT_QUESTION_KEY",
-                columnNames = {"PROGRESS_ID", "QUESTION_KEY_HASH"}
+                name = "UK_MEMBER_DICTATION_QUESTION_KEY",
+                columnNames = {"MEMBER_DICTATION_PROGRESS_ID", "QUESTION_KEY_HASH"}
         )
 )
 public class MemberDictationQuestion implements Serializable {
@@ -20,7 +20,7 @@ public class MemberDictationQuestion implements Serializable {
     private long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "PROGRESS_ID", nullable = false)
+    @JoinColumn(name = "MEMBER_DICTATION_PROGRESS_ID", nullable = false)
     private MemberDictationProgress progress;
 
     @Column(name = "QUESTION_KEY_HASH", nullable = false, length = 64)

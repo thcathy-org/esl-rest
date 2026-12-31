@@ -8,7 +8,7 @@ import com.esl.entity.dictation.Dictation;
 import com.esl.entity.dictation.Vocab;
 import com.esl.entity.practice.MemberDictationProgress;
 import com.esl.entity.practice.MemberDictationQuestion;
-import com.esl.entity.rest.RecordDictationProgressRequest;
+import com.esl.entity.rest.SaveDictationProgressRequest;
 import com.esl.enumeration.PracticeType;
 import com.esl.model.Member;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,7 +59,7 @@ class MemberDictationProgressServiceTest {
     void recordRun_missingDictation_returnsEmpty() {
         when(dictationDAO.get(99L)).thenReturn(null);
 
-        var result = service.recordRun(member, vocabRequest(99L, PracticeType.Spell, question(1L, "apple", true, "apple")));
+        var result = service.save(member, vocabRequest(99L, PracticeType.Spell, question(1L, "apple", true, "apple")));
 
         assertTrue(result.isEmpty());
         verifyNoInteractions(progressRepository, questionRepository, memberScoreService);
@@ -97,7 +97,7 @@ class MemberDictationProgressServiceTest {
                 question(null, "apple", false, "aple"),
                 question(null, "banana", false, "banan")
         );
-        var response = service.recordRun(member, req).orElseThrow();
+        var response = service.save(member, req).orElseThrow();
         var progress = response.progress();
 
         assertEquals(2, progress.totalAttempt());
@@ -136,15 +136,15 @@ class MemberDictationProgressServiceTest {
         when(questionRepository.saveAll(any())).thenAnswer(inv -> copyQuestions(inv.getArgument(0)));
 
         for (var i = 0; i < 7; i++) {
-            var req = new RecordDictationProgressRequest();
+            var req = new SaveDictationProgressRequest();
             req.dictationId = 3L;
             req.practiceType = (i % 2 == 0) ? PracticeType.Spell : PracticeType.Paper;
             req.mark = i;
             req.questions = List.of(question(null, "Hello  world.", i >= 2, null));
-            service.recordRun(member, req);
+            service.save(member, req);
         }
 
-        var response = service.recordRun(member, vocabRequest(3L, PracticeType.Paper, question(null, "Hello world.", true, null))).orElseThrow();
+        var response = service.save(member, vocabRequest(3L, PracticeType.Paper, question(null, "Hello world.", true, null))).orElseThrow();
         var recent = response.progress().recentScores();
         assertEquals(5, recent.size());
         assertEquals(PracticeType.Paper, recent.get(4).type());
@@ -153,36 +153,36 @@ class MemberDictationProgressServiceTest {
 
     @Test
     void recordRun_invalidRequest_throwsIllegalArgumentException() {
-        var empty = new RecordDictationProgressRequest();
+        var empty = new SaveDictationProgressRequest();
         empty.dictationId = 1L;
         empty.practiceType = PracticeType.Spell;
         empty.questions = List.of();
-        assertThrows(IllegalArgumentException.class, () -> service.recordRun(member, empty));
+        assertThrows(IllegalArgumentException.class, () -> service.save(member, empty));
 
         when(dictationDAO.get(1L)).thenReturn(vocabDictation(1L, "Unit", "apple"));
         var blankKeys = vocabRequest(1L, PracticeType.Spell, question(null, "   ", true, "x"));
-        assertThrows(IllegalArgumentException.class, () -> service.recordRun(member, blankKeys));
+        assertThrows(IllegalArgumentException.class, () -> service.save(member, blankKeys));
     }
 
-    private static RecordDictationProgressRequest vocabRequest(
+    private static SaveDictationProgressRequest vocabRequest(
             long dictationId,
             PracticeType type,
-            RecordDictationProgressRequest.QuestionResult... results
+            SaveDictationProgressRequest.QuestionResult... results
     ) {
-        var req = new RecordDictationProgressRequest();
+        var req = new SaveDictationProgressRequest();
         req.dictationId = dictationId;
         req.practiceType = type;
         req.questions = List.of(results);
         return req;
     }
 
-    private static RecordDictationProgressRequest.QuestionResult question(
+    private static SaveDictationProgressRequest.QuestionResult question(
             Long vocabId,
             String key,
             boolean correct,
             String answer
     ) {
-        var q = new RecordDictationProgressRequest.QuestionResult();
+        var q = new SaveDictationProgressRequest.QuestionResult();
         q.vocabId = vocabId;
         q.questionKey = key;
         q.correct = correct;

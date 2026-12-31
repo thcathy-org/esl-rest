@@ -10,7 +10,7 @@ import com.esl.dao.repository.MemberDictationQuestionRepository;
 import com.esl.dao.repository.MemberVocabularyRepository;
 import com.esl.entity.dictation.Dictation;
 import com.esl.entity.rest.CreateDictationHistoryRequest;
-import com.esl.entity.rest.RecordDictationProgressRequest;
+import com.esl.entity.rest.SaveDictationProgressRequest;
 import com.esl.entity.rest.UpdateMemberRequest;
 import com.esl.enumeration.PracticeType;
 import com.esl.model.Member;
@@ -132,14 +132,14 @@ public class MemberControllerTests {
 
 		var memberVocab = memberVocabularyService.saveNewMemberVocabulary(member, "aeroplane");
 
-		var progressReq = new RecordDictationProgressRequest();
+		var progressReq = new SaveDictationProgressRequest();
 		progressReq.dictationId = dictation.getId();
 		progressReq.practiceType = PracticeType.Spell;
-		var q = new RecordDictationProgressRequest.QuestionResult();
+		var q = new SaveDictationProgressRequest.QuestionResult();
 		q.questionKey = "apple";
 		q.correct = true;
 		progressReq.questions = java.util.List.of(q);
-		var savedProgress = memberDictationProgressService.recordRun(member, progressReq).orElseThrow();
+		var savedProgress = memberDictationProgressService.save(member, progressReq).orElseThrow();
 		var progressId = memberDictationProgressRepository.findByMemberAndDictationId(member, savedProgress.progress().dictationId()).orElseThrow().getId();
 
 		this.mockMvc.perform(delete("/member/profile/delete").header(TESTING_HEADER, memberEmail));

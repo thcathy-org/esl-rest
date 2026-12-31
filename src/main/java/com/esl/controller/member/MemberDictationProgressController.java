@@ -5,11 +5,12 @@ import com.esl.dao.MemberDAO;
 import com.esl.entity.dictation.Dictation;
 import com.esl.entity.rest.MemberDictationProgressDetailDto;
 import com.esl.entity.rest.MemberDictationProgressSummaryDto;
-import com.esl.entity.rest.RecordDictationProgressRequest;
-import com.esl.entity.rest.RecordDictationProgressResponse;
+import com.esl.entity.rest.SaveDictationProgressRequest;
+import com.esl.entity.rest.SaveDictationProgressResponse;
 import com.esl.model.Member;
 import com.esl.service.MemberDictationProgressService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -22,8 +23,8 @@ import java.util.function.Function;
 @RestController
 @RequestMapping("/member/dictation/progress")
 public class MemberDictationProgressController implements MemberAware {
-    private static final int DEFAULT_PAGE_SIZE = 20;
-    private static final int MAX_PAGE_SIZE = 50;
+    @Value("${MemberDictationProgress.PageSize:20}")
+    private int pageSize;
 
     @Autowired private MemberDictationProgressService progressService;
     @Autowired private MemberDAO memberDAO;
@@ -31,9 +32,9 @@ public class MemberDictationProgressController implements MemberAware {
     @Override
     public MemberDAO getMemberDAO() { return memberDAO; }
 
-    @PostMapping("/record")
-    public ResponseEntity<RecordDictationProgressResponse> record(@RequestBody RecordDictationProgressRequest request) {
-        return withMember(member -> progressService.recordRun(member, request)
+    @PostMapping("/save")
+    public ResponseEntity<SaveDictationProgressResponse> save(@RequestBody SaveDictationProgressRequest request) {
+        return withMember(member -> progressService.save(member, request)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build()));
     }
@@ -41,14 +42,11 @@ public class MemberDictationProgressController implements MemberAware {
     @GetMapping
     public ResponseEntity<Page<MemberDictationProgressSummaryDto>> list(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) int size,
             @RequestParam(required = false) Dictation.DictationType type,
             @RequestParam(defaultValue = "" + MemberDictationProgressService.DEFAULT_LEARNT_TARGET) int learntTarget
     ) {
         return withMember(member -> {
-            var safePage = Math.max(0, page);
-            var safeSize = Math.min(MAX_PAGE_SIZE, Math.max(1, size));
-            var pageable = PageRequest.of(safePage, safeSize);
+            var pageable = PageRequest.of(page, pageSize);
             return ResponseEntity.ok(progressService.listForMember(member, Optional.ofNullable(type), learntTarget, pageable));
         });
     }

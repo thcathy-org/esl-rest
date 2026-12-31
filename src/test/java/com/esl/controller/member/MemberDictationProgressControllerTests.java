@@ -6,7 +6,7 @@ import com.esl.dao.dictation.DictationDAO;
 import com.esl.dao.repository.MemberDictationProgressRepository;
 import com.esl.dao.repository.MemberDictationQuestionRepository;
 import com.esl.entity.dictation.Dictation;
-import com.esl.entity.rest.RecordDictationProgressRequest;
+import com.esl.entity.rest.SaveDictationProgressRequest;
 import com.esl.enumeration.PracticeType;
 import com.esl.service.DictationService;
 import com.esl.service.MemberDictationProgressService;
@@ -19,12 +19,14 @@ import org.junit.runner.RunWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit4.SpringRunner;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Optional;
 
 import static com.esl.security.JWTAuthorizationFilter.TESTING_HEADER;
 import static org.hamcrest.Matchers.hasSize;
@@ -68,19 +70,19 @@ public class MemberDictationProgressControllerTests {
         var run2 = vocabRequest(1L, PracticeType.Puzzle, q("apple", true, "apple"), q("zoo", false, "zo"));
         var articleRun = vocabRequest(3L, PracticeType.Paper, q("It is a sentence dictation", true, null));
 
-        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/record", objectMapper.writeValueAsString(run1)))
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(run1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dictation.id", is(1)))
                 .andExpect(jsonPath("$.progress.totalAttempt", is(1)))
                 .andExpect(jsonPath("$.progress.lastPracticeType", is("Spell")));
 
-        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/record", objectMapper.writeValueAsString(run2)))
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(run2)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.totalAttempt", is(2)))
                 .andExpect(jsonPath("$.progress.lastPracticeType", is("Puzzle")))
                 .andExpect(jsonPath("$.progress.recentScores", hasSize(2)));
 
-        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/record", objectMapper.writeValueAsString(articleRun)))
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(articleRun)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.dictationType", is("Article")));
 
@@ -103,16 +105,18 @@ public class MemberDictationProgressControllerTests {
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[0].dictationId", is(1)));
 
-        // Pagination
-        mockMvc.perform(get("/member/dictation/progress?page=0&size=1").header(TESTING_HEADER, "tester@esl.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements", is(2)))
-                .andExpect(jsonPath("$.content", hasSize(1)))
-                .andExpect(jsonPath("$.content[0].dictationId", is(3)));
-        mockMvc.perform(get("/member/dictation/progress?page=1&size=1").header(TESTING_HEADER, "tester@esl.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content", hasSize(1)))
-                .andExpect(jsonPath("$.content[0].dictationId", is(1)));
+        // Pagination (size is BE-owned via MemberDictationProgress.PageSize)
+        var tester1 = testService.getTester1();
+        var page0 = progressService.listForMember(tester1, Optional.empty(), 3, PageRequest.of(0, 1));
+        var page1 = progressService.listForMember(tester1, Optional.empty(), 3, PageRequest.of(1, 1));
+        org.junit.Assert.assertEquals(2L, page0.getTotalElements());
+        org.junit.Assert.assertEquals(1, page0.getContent().size());
+        org.junit.Assert.assertEquals(3L, page0.getContent().get(0).dictationId());
+        org.junit.Assert.assertEquals(1, page1.getContent().size());
+        org.junit.Assert.assertEquals(1L, page1.getContent().get(0).dictationId());
+
+        mockMvc.perform(get("/member/dictation/progress?page=-1").header(TESTING_HEADER, "tester@esl.com"))
+                .andExpect(status().isBadRequest());
 
         // Passing learntTarget=2 -> apple (correct=2) is now learnt on both list and detail
         mockMvc.perform(get("/member/dictation/progress?type=Vocab&learntTarget=2").header(TESTING_HEADER, "tester@esl.com"))
@@ -143,9 +147,9 @@ public class MemberDictationProgressControllerTests {
     }
 
     @Test
-    public void record_missingDictation_returns404() throws Exception {
+    public void save_missingDictation_returns404() throws Exception {
         var req = vocabRequest(999999L, PracticeType.Spell, q("apple", true, "apple"));
-        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/record", objectMapper.writeValueAsString(req)))
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(req)))
                 .andExpect(status().isNotFound());
     }
 
@@ -156,8 +160,8 @@ public class MemberDictationProgressControllerTests {
         var dictation = testService.withDictation(tester1, Dictation.Source.FillIn);
         var req = vocabRequest(dictation.getId(), PracticeType.Spell, q("word1", true, "word1"));
 
-        progressService.recordRun(tester1, req).orElseThrow();
-        progressService.recordRun(tester2, req).orElseThrow();
+        progressService.save(tester1, req).orElseThrow();
+        progressService.save(tester2, req).orElseThrow();
         var p1 = progressRepository.findByMemberAndDictationId(tester1, dictation.getId()).orElseThrow();
         var p2 = progressRepository.findByMemberAndDictationId(tester2, dictation.getId()).orElseThrow();
 
@@ -176,26 +180,26 @@ public class MemberDictationProgressControllerTests {
                 .andExpect(status().is4xxClientError());
         mockMvc.perform(delete("/member/dictation/progress/1"))
                 .andExpect(status().is4xxClientError());
-        mockMvc.perform(post("/member/dictation/progress/record")
+        mockMvc.perform(post("/member/dictation/progress/save")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().is4xxClientError());
     }
 
-    private static RecordDictationProgressRequest vocabRequest(
+    private static SaveDictationProgressRequest vocabRequest(
             long dictationId,
             PracticeType type,
-            RecordDictationProgressRequest.QuestionResult... results
+            SaveDictationProgressRequest.QuestionResult... results
     ) {
-        var req = new RecordDictationProgressRequest();
+        var req = new SaveDictationProgressRequest();
         req.dictationId = dictationId;
         req.practiceType = type;
         req.questions = List.of(results);
         return req;
     }
 
-    private static RecordDictationProgressRequest.QuestionResult q(String key, boolean correct, String answer) {
-        var result = new RecordDictationProgressRequest.QuestionResult();
+    private static SaveDictationProgressRequest.QuestionResult q(String key, boolean correct, String answer) {
+        var result = new SaveDictationProgressRequest.QuestionResult();
         result.questionKey = key;
         result.correct = correct;
         result.lastAnswer = answer;

@@ -12,7 +12,7 @@ import java.util.Date;
 @Table(
         name = "MEMBER_DICTATION_PROGRESS",
         uniqueConstraints = @UniqueConstraint(
-                name = "UK_MEMBER_DICT_PROGRESS_MEMBER_DICT",
+                name = "UK_MEMBER_DICTATION_PROGRESS_MEMBER_DICTATION",
                 columnNames = {"MEMBER_ID", "DICTATION_ID"}
         )
 )
