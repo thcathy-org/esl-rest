@@ -195,7 +195,7 @@ class MemberDictationProgressServiceTest {
         ReflectionTestUtils.setField(d, "id", id);
         d.setTitle(title);
         var vocabs = new ArrayList<Vocab>();
-        long nextId = 100L;
+        var nextId = 100L;
         for (var word : words) {
             var v = new Vocab();
             ReflectionTestUtils.setField(v, "id", nextId++);

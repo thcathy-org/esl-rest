@@ -39,5 +39,7 @@ public interface MemberDictationProgressRepository extends JpaRepository<MemberD
     @Query("delete from MemberDictationProgress p where p.dictationId = ?1")
     int deleteByDictationId(long dictationId);
 
-    void deleteByMember(Member member);
+    @Modifying(flushAutomatically = true)
+    @Query("delete from MemberDictationProgress p where p.member = ?1")
+    int deleteByMember(Member member);
 }

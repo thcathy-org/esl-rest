@@ -31,6 +31,8 @@ import java.util.Optional;
 import static com.esl.security.JWTAuthorizationFilter.TESTING_HEADER;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -66,9 +68,9 @@ public class MemberDictationProgressControllerTests {
     @Test
     public void saveListDetailDelete_roundTripWorks() throws Exception {
         // Record vocab dictation (id=1) twice for "apple" (2 correct) and "zoo" (1 correct, 1 wrong)
-        var run1 = vocabRequest(1L, PracticeType.Spell, q("Apple", true, "apple"), q("zoo", true, "zoo"));
-        var run2 = vocabRequest(1L, PracticeType.Puzzle, q("apple", true, "apple"), q("zoo", false, "zo"));
-        var articleRun = vocabRequest(3L, PracticeType.Paper, q("It is a sentence dictation", true, null));
+        var run1 = progressRequest(1L, PracticeType.Spell, q("Apple", true, "apple"), q("zoo", true, "zoo"));
+        var run2 = progressRequest(1L, PracticeType.Puzzle, q("apple", true, "apple"), q("zoo", false, "zo"));
+        var articleRun = progressRequest(3L, PracticeType.Paper, q("It is a sentence dictation", true, null));
 
         mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(run1)))
                 .andExpect(status().isOk())
@@ -107,11 +109,11 @@ public class MemberDictationProgressControllerTests {
         var tester1 = testService.getTester1();
         var page0 = progressService.listForMember(tester1, Optional.empty(), PageRequest.of(0, 1));
         var page1 = progressService.listForMember(tester1, Optional.empty(), PageRequest.of(1, 1));
-        org.junit.Assert.assertEquals(2L, page0.getTotalElements());
-        org.junit.Assert.assertEquals(1, page0.getContent().size());
-        org.junit.Assert.assertEquals(3L, page0.getContent().get(0).dictationId());
-        org.junit.Assert.assertEquals(1, page1.getContent().size());
-        org.junit.Assert.assertEquals(1L, page1.getContent().get(0).dictationId());
+        assertEquals(2L, page0.getTotalElements());
+        assertEquals(1, page0.getContent().size());
+        assertEquals(3L, page0.getContent().get(0).dictationId());
+        assertEquals(1, page1.getContent().size());
+        assertEquals(1L, page1.getContent().get(0).dictationId());
 
         mockMvc.perform(get("/member/dictation/progress?page=-1").header(TESTING_HEADER, "tester@esl.com"))
                 .andExpect(status().isBadRequest());
@@ -136,9 +138,36 @@ public class MemberDictationProgressControllerTests {
 
     @Test
     public void save_missingDictation_returns404() throws Exception {
-        var req = vocabRequest(999999L, PracticeType.Spell, q("apple", true, "apple"));
+        var req = progressRequest(999999L, PracticeType.Spell, q("apple", true, "apple"));
         mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(req)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void save_invalidRequest_returns400() throws Exception {
+        var emptyQuestions = progressRequest(1L, PracticeType.Spell);
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(emptyQuestions)))
+                .andExpect(status().isBadRequest());
+
+        var missingPracticeType = progressRequest(1L, null, q("apple", true, "apple"));
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(missingPracticeType)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void crossMemberIsolation_otherMemberCannotReadOrDeleteProgress() throws Exception {
+        var req = progressRequest(1L, PracticeType.Spell, q("apple", true, "apple"));
+        mockMvc.perform(MockMvcUtils.postWithUserId("/member/dictation/progress/save", objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/member/dictation/progress/1").header(TESTING_HEADER, "tester2@esl.com"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/member/dictation/progress/1").header(TESTING_HEADER, "tester2@esl.com"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/member/dictation/progress/1").header(TESTING_HEADER, "tester@esl.com"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAttempt", is(1)));
     }
 
     @Test
@@ -146,7 +175,7 @@ public class MemberDictationProgressControllerTests {
         var tester1 = testService.getTester1();
         var tester2 = memberDAO.get(2L);
         var dictation = testService.withDictation(tester1, Dictation.Source.FillIn);
-        var req = vocabRequest(dictation.getId(), PracticeType.Spell, q("word1", true, "word1"));
+        var req = progressRequest(dictation.getId(), PracticeType.Spell, q("word1", true, "word1"));
 
         progressService.save(tester1, req).orElseThrow();
         progressService.save(tester2, req).orElseThrow();
@@ -155,15 +184,15 @@ public class MemberDictationProgressControllerTests {
 
         dictationService.deleteDictation(tester1.getEmailAddress(), dictation.getId());
 
-        org.junit.Assert.assertTrue(progressRepository.findById(p1.getId()).isEmpty());
-        org.junit.Assert.assertTrue(progressRepository.findById(p2.getId()).isEmpty());
-        org.junit.Assert.assertTrue(questionRepository.findByProgressIdOrderByIdAsc(p1.getId()).isEmpty());
-        org.junit.Assert.assertTrue(questionRepository.findByProgressIdOrderByIdAsc(p2.getId()).isEmpty());
+        assertTrue(progressRepository.findById(p1.getId()).isEmpty());
+        assertTrue(progressRepository.findById(p2.getId()).isEmpty());
+        assertTrue(questionRepository.findByProgressIdOrderByIdAsc(p1.getId()).isEmpty());
+        assertTrue(questionRepository.findByProgressIdOrderByIdAsc(p2.getId()).isEmpty());
     }
 
     @Test
     public void unauthenticatedRequests_areRejected() throws Exception {
-        var req = vocabRequest(1L, PracticeType.Spell, q("apple", true, "apple"));
+        var req = progressRequest(1L, PracticeType.Spell, q("apple", true, "apple"));
         mockMvc.perform(get("/member/dictation/progress"))
                 .andExpect(status().is4xxClientError());
         mockMvc.perform(delete("/member/dictation/progress/1"))
@@ -174,7 +203,7 @@ public class MemberDictationProgressControllerTests {
                 .andExpect(status().is4xxClientError());
     }
 
-    private static SaveDictationProgressRequest vocabRequest(
+    private static SaveDictationProgressRequest progressRequest(
             long dictationId,
             PracticeType type,
             SaveDictationProgressRequest.QuestionResult... results
