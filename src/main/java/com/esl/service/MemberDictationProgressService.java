@@ -29,8 +29,6 @@ import java.util.*;
 @Transactional
 @Service
 public class MemberDictationProgressService {
-    public static final int DEFAULT_LEARNT_TARGET = 3;
-
     private static final Logger log = LoggerFactory.getLogger(MemberDictationProgressService.class);
     private static final int MAX_RECENT_SCORES = 5;
     private static final int MAX_QUESTION_KEY_LENGTH = 500;
@@ -110,13 +108,11 @@ public class MemberDictationProgressService {
             memberScoreService.addScoreToMember(member, scoreDelta);
         }
 
-        var effectiveTarget = request.learntTarget != null ? request.learntTarget : DEFAULT_LEARNT_TARGET;
         var detail = toDetailDto(
                 progress,
                 dictation.getTitle() == null ? "" : dictation.getTitle(),
                 recentScores,
-                allQuestions,
-                effectiveTarget
+                allQuestions
         );
         return Optional.of(new SaveDictationProgressResponse(dictation, detail));
     }
@@ -125,7 +121,6 @@ public class MemberDictationProgressService {
     public Page<MemberDictationProgressSummaryDto> listForMember(
             Member member,
             Optional<Dictation.DictationType> type,
-            int learntTarget,
             Pageable pageable
     ) {
         var page = type.map(dictationType -> progressRepository
@@ -134,34 +129,26 @@ public class MemberDictationProgressService {
                         .findByMemberOrderByLastPracticeDateDescIdDesc(member, pageable));
 
         if (page.isEmpty()) {
-            return page.map(p -> toSummaryDto(p, "", parseRecentScores(p.getRecentScoresJson()), 0, 0));
+            return page.map(p -> toSummaryDto(p, "", parseRecentScores(p.getRecentScoresJson())));
         }
 
-        var progressIds = page.getContent().stream().map(MemberDictationProgress::getId).toList();
         var dictationIds = page.getContent().stream().map(MemberDictationProgress::getDictationId).distinct().toList();
         var titlesByDictationId = loadTitlesByDictationId(dictationIds);
-        var summariesById = new HashMap<Long, MemberDictationQuestionRepository.ProgressLearntSummary>();
-        for (var summary : questionRepository.summarizeLearntByProgressIds(progressIds, learntTarget)) {
-            summariesById.put(summary.getProgressId(), summary);
-        }
 
         return page.map(p -> {
-            var summary = summariesById.get(p.getId());
-            var learntCount = summary == null ? 0L : summary.getLearntCount();
-            var trackedCount = summary == null ? 0L : summary.getTrackedCount();
             var title = titlesByDictationId.getOrDefault(p.getDictationId(), "");
-            return toSummaryDto(p, title, parseRecentScores(p.getRecentScoresJson()), learntCount, trackedCount);
+            return toSummaryDto(p, title, parseRecentScores(p.getRecentScoresJson()));
         });
     }
 
     @Transactional(readOnly = true)
-    public Optional<MemberDictationProgressDetailDto> getDetail(Member member, long dictationId, int learntTarget) {
+    public Optional<MemberDictationProgressDetailDto> getDetail(Member member, long dictationId) {
         return progressRepository.findByMemberAndDictationId(member, dictationId)
                 .map(progress -> {
                     var questions = questionRepository.findByProgressIdOrderByIdAsc(progress.getId());
                     var recentScores = parseRecentScores(progress.getRecentScoresJson());
                     var title = loadTitlesByDictationId(List.of(dictationId)).getOrDefault(dictationId, "");
-                    return toDetailDto(progress, title, recentScores, questions, learntTarget);
+                    return toDetailDto(progress, title, recentScores, questions);
                 });
     }
 
@@ -301,9 +288,7 @@ public class MemberDictationProgressService {
     private MemberDictationProgressSummaryDto toSummaryDto(
             MemberDictationProgress progress,
             String title,
-            List<RecentScoreDto> recentScores,
-            long learntCount,
-            long trackedCount
+            List<RecentScoreDto> recentScores
     ) {
         return new MemberDictationProgressSummaryDto(
                 progress.getDictationId(),
@@ -315,9 +300,7 @@ public class MemberDictationProgressService {
                 progress.getLastCorrect(),
                 progress.getLastWrong(),
                 progress.getLastScorePct(),
-                recentScores,
-                learntCount,
-                trackedCount
+                recentScores
         );
     }
 
@@ -325,10 +308,8 @@ public class MemberDictationProgressService {
             MemberDictationProgress progress,
             String title,
             List<RecentScoreDto> recentScores,
-            List<MemberDictationQuestion> questions,
-            int learntTarget
+            List<MemberDictationQuestion> questions
     ) {
-        var learntCount = questions.stream().filter(q -> q.getCorrect() >= learntTarget).count();
         var questionDtos = questions.stream()
                 .map(q -> new MemberDictationQuestionDto(
                         q.getQuestionKey(),
@@ -340,7 +321,7 @@ public class MemberDictationProgressService {
                 ))
                 .toList();
 
-        var summary = toSummaryDto(progress, title, recentScores, learntCount, questions.size());
+        var summary = toSummaryDto(progress, title, recentScores);
         return MemberDictationProgressDetailDto.from(summary, questionDtos);
     }
 

@@ -16,7 +16,5 @@ public record MemberDictationProgressSummaryDto(
         int lastCorrect,
         int lastWrong,
         double lastScorePct,
-        List<RecentScoreDto> recentScores,
-        long learntCount,
-        long trackedCount
+        List<RecentScoreDto> recentScores
 ) {}

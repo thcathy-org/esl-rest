@@ -8,7 +8,6 @@ public class SaveDictationProgressRequest {
     public long dictationId;
     public PracticeType practiceType;
     public Integer mark;
-    public Integer learntTarget;
     public List<QuestionResult> questions;
 
     public static class QuestionResult {

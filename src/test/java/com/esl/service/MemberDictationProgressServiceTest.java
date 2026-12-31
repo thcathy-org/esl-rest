@@ -56,7 +56,7 @@ class MemberDictationProgressServiceTest {
     }
 
     @Test
-    void recordRun_missingDictation_returnsEmpty() {
+    void save_missingDictation_returnsEmpty() {
         when(dictationDAO.get(99L)).thenReturn(null);
 
         var result = service.save(member, vocabRequest(99L, PracticeType.Spell, question(1L, "apple", true, "apple")));
@@ -66,7 +66,7 @@ class MemberDictationProgressServiceTest {
     }
 
     @Test
-    void recordRun_accumulatesVocabAndPuzzleResultsAndDeduplicatesKeys() {
+    void save_accumulatesVocabAndPuzzleResultsAndDeduplicatesKeys() {
         var dictation = vocabDictation(1L, "Unit 1", "apple", "banana");
         var storedProgress = new MemberDictationProgress()
                 .setMember(member)
@@ -120,7 +120,7 @@ class MemberDictationProgressServiceTest {
     }
 
     @Test
-    void recordRun_capsRecentScoresAtFiveNewestEntries() {
+    void save_capsRecentScoresAtFiveNewestEntries() {
         var dictation = articleDictation(3L, "Story 1", "Hello world.");
         var progressHolder = new MemberDictationProgress[1];
         when(dictationDAO.get(3L)).thenReturn(dictation);
@@ -152,7 +152,7 @@ class MemberDictationProgressServiceTest {
     }
 
     @Test
-    void recordRun_invalidRequest_throwsIllegalArgumentException() {
+    void save_invalidRequest_throwsIllegalArgumentException() {
         var empty = new SaveDictationProgressRequest();
         empty.dictationId = 1L;
         empty.practiceType = PracticeType.Spell;

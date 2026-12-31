@@ -17,8 +17,6 @@ public record MemberDictationProgressDetailDto(
         int lastWrong,
         double lastScorePct,
         List<RecentScoreDto> recentScores,
-        long learntCount,
-        long trackedCount,
         List<MemberDictationQuestionDto> questions
 ) {
     public static MemberDictationProgressDetailDto from(
@@ -36,8 +34,6 @@ public record MemberDictationProgressDetailDto(
                 summary.lastWrong(),
                 summary.lastScorePct(),
                 summary.recentScores(),
-                summary.learntCount(),
-                summary.trackedCount(),
                 questions
         );
     }

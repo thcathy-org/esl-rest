@@ -64,7 +64,7 @@ public class MemberDictationProgressControllerTests {
     }
 
     @Test
-    public void recordListDetailDelete_roundTripWorksAndRespectsLearntTargetParam() throws Exception {
+    public void saveListDetailDelete_roundTripWorks() throws Exception {
         // Record vocab dictation (id=1) twice for "apple" (2 correct) and "zoo" (1 correct, 1 wrong)
         var run1 = vocabRequest(1L, PracticeType.Spell, q("Apple", true, "apple"), q("zoo", true, "zoo"));
         var run2 = vocabRequest(1L, PracticeType.Puzzle, q("apple", true, "apple"), q("zoo", false, "zo"));
@@ -86,7 +86,7 @@ public class MemberDictationProgressControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.dictationType", is("Article")));
 
-        // Default learntTarget=3: apple has 2 correct, so learntCount=0; live titles resolved from dictation table
+        // Live titles resolved from dictation table
         var dictation1Title = dictationDAO.get(1L).getTitle();
         var dictation3Title = dictationDAO.get(3L).getTitle();
         mockMvc.perform(get("/member/dictation/progress").header(TESTING_HEADER, "tester@esl.com"))
@@ -95,9 +95,7 @@ public class MemberDictationProgressControllerTests {
                 .andExpect(jsonPath("$.content[0].dictationId", is(3)))
                 .andExpect(jsonPath("$.content[0].title", is(dictation3Title)))
                 .andExpect(jsonPath("$.content[1].dictationId", is(1)))
-                .andExpect(jsonPath("$.content[1].title", is(dictation1Title)))
-                .andExpect(jsonPath("$.content[1].learntCount", is(0)))
-                .andExpect(jsonPath("$.content[1].trackedCount", is(2)));
+                .andExpect(jsonPath("$.content[1].title", is(dictation1Title)));
 
         // Filter by type=Vocab
         mockMvc.perform(get("/member/dictation/progress?type=Vocab").header(TESTING_HEADER, "tester@esl.com"))
@@ -107,8 +105,8 @@ public class MemberDictationProgressControllerTests {
 
         // Pagination (size is BE-owned via MemberDictationProgress.PageSize)
         var tester1 = testService.getTester1();
-        var page0 = progressService.listForMember(tester1, Optional.empty(), 3, PageRequest.of(0, 1));
-        var page1 = progressService.listForMember(tester1, Optional.empty(), 3, PageRequest.of(1, 1));
+        var page0 = progressService.listForMember(tester1, Optional.empty(), PageRequest.of(0, 1));
+        var page1 = progressService.listForMember(tester1, Optional.empty(), PageRequest.of(1, 1));
         org.junit.Assert.assertEquals(2L, page0.getTotalElements());
         org.junit.Assert.assertEquals(1, page0.getContent().size());
         org.junit.Assert.assertEquals(3L, page0.getContent().get(0).dictationId());
@@ -118,26 +116,16 @@ public class MemberDictationProgressControllerTests {
         mockMvc.perform(get("/member/dictation/progress?page=-1").header(TESTING_HEADER, "tester@esl.com"))
                 .andExpect(status().isBadRequest());
 
-        // Passing learntTarget=2 -> apple (correct=2) is now learnt on both list and detail
-        mockMvc.perform(get("/member/dictation/progress?type=Vocab&learntTarget=2").header(TESTING_HEADER, "tester@esl.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].learntCount", is(1)));
-
-        // Detail endpoint with default learntTarget=3 vs explicit learntTarget=2
+        // Detail endpoint
         mockMvc.perform(get("/member/dictation/progress/1").header(TESTING_HEADER, "tester@esl.com"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title", is(dictation1Title)))
-                .andExpect(jsonPath("$.learntCount", is(0)))
                 .andExpect(jsonPath("$.questions", hasSize(2)))
                 .andExpect(jsonPath("$.questions[0].questionKey", is("apple")))
                 .andExpect(jsonPath("$.questions[0].correct", is(2)))
                 .andExpect(jsonPath("$.questions[1].questionKey", is("zoo")))
                 .andExpect(jsonPath("$.questions[1].wrong", is(1)))
                 .andExpect(jsonPath("$.questions[1].lastCorrect", is(false)));
-
-        mockMvc.perform(get("/member/dictation/progress/1?learntTarget=2").header(TESTING_HEADER, "tester@esl.com"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.learntCount", is(1)));
 
         // Reset/delete progress
         mockMvc.perform(delete("/member/dictation/progress/1").header(TESTING_HEADER, "tester@esl.com"))
