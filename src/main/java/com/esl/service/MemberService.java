@@ -24,6 +24,7 @@ public class MemberService {
     @Autowired private MemberVocabularyService memberVocabularyService;
     @Autowired private MemberScoreService memberScoreService;
     @Autowired private PracticeHistoryService practiceHistoryService;
+    @Autowired private MemberDictationProgressService memberDictationProgressService;
     @Autowired private DictationDAO dictationDAO;
     @Autowired private MemberDAO memberDAO;
 
@@ -34,6 +35,7 @@ public class MemberService {
         memberVocabularyService.deleteByMember(m);
         memberScoreService.deleteByMember(m);
         practiceHistoryService.deleteByMember(m);
+        memberDictationProgressService.deleteByMember(m);
         dictationDAO.listByMember(m).forEach(d -> dictationDAO.remove(d));
         memberDAO.delete(m);
         return true;

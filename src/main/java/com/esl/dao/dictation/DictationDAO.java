@@ -1,6 +1,8 @@
 package com.esl.dao.dictation;
 
 import com.esl.dao.ESLDao;
+import com.esl.dao.repository.MemberDictationProgressRepository;
+import com.esl.dao.repository.MemberDictationQuestionRepository;
 import com.esl.entity.dictation.Dictation;
 import com.esl.entity.dictation.DictationSearchCriteria;
 import com.esl.entity.dictation.DictationSearchSort;
@@ -32,6 +34,8 @@ public class DictationDAO extends ESLDao<Dictation> implements IDictationDAO {
 	private IVocabDAO vocabDAO;
 	@Autowired private IMemberDictationHistoryDAO memberDictationHistoryDAO;
 	@Autowired private IDictationHistoryDAO dictationHistoryDAO;
+	@Autowired private MemberDictationQuestionRepository memberDictationQuestionRepository;
+	@Autowired private MemberDictationProgressRepository memberDictationProgressRepository;
 
 	public void setVocabDAO(IVocabDAO vocabDAO) {this.vocabDAO = vocabDAO;}
 	public void setMemberDictationHistoryDAO(IMemberDictationHistoryDAO memberDictationHistoryDAO) {this.memberDictationHistoryDAO = memberDictationHistoryDAO;}
@@ -98,6 +102,8 @@ public class DictationDAO extends ESLDao<Dictation> implements IDictationDAO {
 		if (dictation == null) throw new IllegalParameterException(new String[]{"dictation"}, new Object[]{dictation});
 
 		memberDictationHistoryDAO.removeByDictation(dictation);
+		memberDictationQuestionRepository.deleteByDictationId(dictation.getId());
+		memberDictationProgressRepository.deleteByDictationId(dictation.getId());
 		vocabDAO.removeByDictation(dictation);
 		dictationHistoryDAO.removeByDictation(dictation);
 		delete(dictation);
